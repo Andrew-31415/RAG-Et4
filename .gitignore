@@ -5,3 +5,4 @@ data/
 *.npy
 corpus.json
 corpus
+checking.py

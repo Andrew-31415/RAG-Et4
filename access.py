@@ -15,37 +15,46 @@ def load_yaml(path: Path) -> dict:
 
 
 def load_access() -> dict[str, list[str]]:
-    """Возвращает {папка: [группы]}."""
-    data = load_yaml(ACCESS_FILE)
-    return data.get("folders", {})
+    return load_yaml(ACCESS_FILE).get("folders", {})
 
 
 def load_users() -> dict[str, list[str]]:
-    """Возвращает {пользователь: [группы]}."""
-    data = load_yaml(USERS_FILE)
-    return data.get("users", {})
+    return load_yaml(USERS_FILE).get("users", {})
 
 
 def user_groups(user: str) -> list[str]:
-    """Группы пользователя. Неизвестный пользователь → пустой список."""
     return load_users().get(user, [])
 
 
+
+
+def normalize_source(source: str) -> str:
+    """Приводит путь к виду 'hr/onboarding.docx' (без 'corpus/', с '/').
+
+    corpus\\finance\\audit_report.pdf → finance/audit_report.pdf
+    """
+    s = source.replace("\\", "/")
+    if s.startswith("corpus/"):
+        s = s[len("corpus/"):]
+    return s
+
+
+def folder_allowed_groups_for_source(source: str) -> list[str]:
+    """Группы для файла по пути source (относительно corpus/)."""
+    access = load_access()
+    parts = Path(normalize_source(source)).parts
+    for i in range(len(parts), 0, -1):
+        candidate = "/".join(parts[:i])
+        if candidate in access:
+            return access[candidate]
+    return []
+
+
 def allowed_folders(user: str) -> set[str]:
-    """Папки, доступные пользователю (по его группам)."""
+    """Папки (ключи access.yaml), доступные пользователю по его группам."""
     groups = set(user_groups(user))
-    folders = load_access()
     return {
         folder
-        for folder, folder_groups in folders.items()
+        for folder, folder_groups in load_access().items()
         if groups & set(folder_groups)
     }
-
-
-def folder_allowed_groups(folder: str) -> list[str]:
-    """Группы, которым доступна папка (для payload чанка)."""
-    return load_access().get(folder, [])
-
-#if __name__ == "__main__":
-#    for user in ("ivan", "maria", "petr", "unknown"):
-#        print(f"{user}: группы={user_groups(user)}, папки={sorted(allowed_folders(user))}")
