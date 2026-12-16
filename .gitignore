@@ -1,0 +1,7 @@
+.venv/
+.env
+__pycache__/
+data/
+*.npy
+*.jsonl
+corpus.json
