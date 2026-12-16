@@ -1,0 +1,5 @@
+# users.yaml — пользователь → его группы
+users:
+  ivan: [hr, finance]
+  maria: [tech, analysts]
+  petr: [researchers, analysts]
