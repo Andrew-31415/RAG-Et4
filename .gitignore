@@ -3,6 +3,5 @@
 __pycache__/
 data/
 *.npy
-*.jsonl
 corpus.json
 corpus

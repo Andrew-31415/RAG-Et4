@@ -1,0 +1,24 @@
+{"question": "Сколько дней составляет ежегодный оплачиваемый отпуск?", "reference_answer": "28 календарных дней", "source": "hr/vacation_policy.docx", "user": "ivan"}
+{"question": "За сколько дней до отпуска нужно подать заявление?", "reference_answer": "Не позднее чем за 14 дней", "source": "hr/vacation_policy.docx", "user": "ivan"}
+{"question": "Сколько дней в неделю можно работать удаленно?", "reference_answer": "До 3 дней в неделю", "source": "hr/remote_work.docx", "user": "ivan"}
+{"question": "Какой перерыв на обед предусмотрен правилами?", "reference_answer": "С 13:00 до 14:00", "source": "hr/hr_rules.pdf", "user": "ivan"}
+{"question": "Какой размер суточных при командировке?", "reference_answer": "700 рублей в день", "source": "finance/expense_report.docx", "user": "ivan"}
+{"question": "В течение какого срока сдается авансовый отчет?", "reference_answer": "В течение 5 рабочих дней", "source": "finance/expense_report.docx", "user": "ivan"}
+{"question": "Какой НДС применяется в компании?", "reference_answer": "20%", "source": "finance/taxes.docx", "user": "ivan"}
+{"question": "Сколько дней дается на оплату счета?", "reference_answer": "10 банковских дней", "source": "finance/invoices.docx", "user": "ivan"}
+
+{"question": "Какие микросервисы входят в архитектуру системы?", "reference_answer": "API, обработка, хранение", "source": "tech/architecture.docx", "user": "maria"}
+{"question": "Какая СУБД используется как основная?", "reference_answer": "PostgreSQL 15", "source": "tech/database.docx", "user": "maria"}
+{"question": "Какой минимум одобрений нужен для код-ревью?", "reference_answer": "Минимум один одобряющий отзыв", "source": "tech/code_review.docx", "user": "maria"}
+{"question": "Какое покрытие кода тестами требуется?", "reference_answer": "Не менее 70%", "source": "tech/testing.docx", "user": "maria"}
+{"question": "Сколько дней хранятся логи?", "reference_answer": "90 дней", "source": "tech/security_policy.pdf", "user": "maria"}
+{"question": "Какая метрика используется в Prometheus?", "reference_answer": "Метрики собираются через Prometheus (дашборды в Grafana)", "source": "tech/monitoring.pdf", "user": "maria"}
+
+{"question": "Какие металлы упоминаются в Minerals Yearbook?", "reference_answer": "Производство и продажа металлов в мире", "source": "scrap/minerals", "user": "petr"}
+{"question": "Кто автор документов в папке Бардин?", "reference_answer": "Бардин", "source": "scrap/Бардин", "user": "petr"}
+
+{"question": "Какой курс доллара сегодня?", "reference_answer": "нет данных (вопрос вне корпуса)", "source": null, "user": "ivan"}
+{"question": "Какая погода в Москве?", "reference_answer": "нет данных (вопрос вне корпуса)", "source": null, "user": "ivan"}
+{"question": "Кто выиграл чемпионат мира по футболу?", "reference_answer": "нет данных (вопрос вне корпуса)", "source": null, "user": "maria"}
+
+{"question": "Сколько дней отпуска у сотрудника?", "reference_answer": "нет данных (у пользователя нет доступа к hr)", "source": "hr/vacation_policy.docx", "user": "maria"}
