@@ -1,8 +1,11 @@
-"""chunker.py — разбиение фрагментов корпуса на чанки (этап 4, п. 4).
+"""chunker.py — разбиение фрагментов корпуса на чанки по предложениям (этап 4, п. 4).
 
 Вход:  corpus.json  — список {source, location, text} (результат main.py)
 Выход: chunks.jsonl — по одному чанку на строку:
        {id, source, location, text, allowed_groups}
+
+Чанкинг — по предложениям; бессмысленные короткие обрывки (только цифры/пунктуация)
+отфильтровываются.
 """
 
 import json
@@ -15,97 +18,105 @@ BASE = Path(__file__).resolve().parent
 CORPUS_JSON = BASE / "corpus.json"
 CHUNKS_JSONL = BASE / "chunks.jsonl"
 
-# параметры чанкинга (для экспериментов 4.10 можно менять)
 MAX_CHARS = 800          # максимальный размер чанка (символов)
-OVERLAP_CHARS = 100      # перекрытие между соседними чанками
+OVERLAP_CHARS = 100      # перекрытие между соседними чанками (символов)
+MIN_WORDS = 2            # минимум «осмысленных» слов в чанке
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
+_WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё]{3,}")
 
 
-def _split_long_text(text: str, max_chars: int, overlap: int) -> list[str]:
-    """Режет длинный текст на куски по max_chars с перекрытием overlap.
+def _sentences(text: str) -> list[str]:
+    parts = _SENTENCE_SPLIT.split(text.strip())
+    return [p.strip() for p in parts if p.strip()]
 
-    Старается резать по границе предложения/строки, а не посреди слова.
-    """
+
+def _tail_overlap(sentences: list[str], overlap_chars: int) -> list[str]:
+    tail: list[str] = []
+    total = 0
+    for s in reversed(sentences):
+        tail.insert(0, s)
+        total += len(s) + 1
+        if total >= overlap_chars:
+            break
+    return tail
+
+
+def _split_by_sentences(text: str, max_chars: int, overlap: int) -> list[str]:
     text = text.strip()
+    if not text:
+        return []
     if len(text) <= max_chars:
         return [text]
 
-    chunks: list[str] = []
-    start = 0
-    while start < len(text):
-        end = min(start + max_chars, len(text))
-        # пытаемся сдвинуть конец к последнему пробелу/переносу в пределах окна
-        if end < len(text):
-            cut = max(text.rfind(" ", start, end), text.rfind("\n", start, end))
-            if cut > start + max_chars // 2:
-                end = cut
-        piece = text[start:end].strip()
-        if piece:
-            chunks.append(piece)
-        if end >= len(text):
-            break
-        start = max(end - overlap, start + 1)   # шаг с перекрытием
-    return chunks
-
-
-def _chunk_by_paragraphs(text: str, max_chars: int, overlap: int) -> list[str]:
-    """Для DOCX: режет по абзацам (строки), склеивая короткие в чанк до max_chars."""
-    paragraphs = [p.strip() for p in text.split("\n") if p.strip()]
-    if not paragraphs:
-        return []
-    if all(len(p) <= max_chars for p in paragraphs) and sum(len(p) for p in paragraphs) <= max_chars:
-        return ["\n".join(paragraphs)]
+    sents = _sentences(text)
+    if not sents:
+        return [text]
 
     chunks: list[str] = []
     buf: list[str] = []
     buf_len = 0
-    for p in paragraphs:
-        if len(p) > max_chars:
-            # очень длинный абзац — режем отдельно
+
+    for sent in sents:
+        if len(sent) > max_chars:
             if buf:
-                chunks.append("\n".join(buf))
+                chunks.append(" ".join(buf))
                 buf, buf_len = [], 0
-            chunks.extend(_split_long_text(p, max_chars, overlap))
+            words = sent.split(" ")
+            cur = ""
+            for w in words:
+                if cur and len(cur) + 1 + len(w) > max_chars:
+                    chunks.append(cur)
+                    cur = w
+                else:
+                    cur = f"{cur} {w}".strip() if cur else w
+            if cur:
+                chunks.append(cur)
             continue
-        if buf_len + len(p) + 1 > max_chars and buf:
-            chunks.append("\n".join(buf))
-            buf, buf_len = [], 0
-        buf.append(p)
-        buf_len += len(p) + 1
+
+        if buf and buf_len + len(sent) + 1 > max_chars:
+            chunks.append(" ".join(buf))
+            buf = _tail_overlap(buf, overlap)
+            buf_len = sum(len(s) + 1 for s in buf)
+
+        buf.append(sent)
+        buf_len += len(sent) + 1
+
     if buf:
-        chunks.append("\n".join(buf))
+        chunks.append(" ".join(buf))
+
     return chunks
 
 
+def is_meaningful(text: str) -> bool:
+    """Чанк осмысленный: минимум MIN_WORDS слов из букв длиной >= 3."""
+    return len(_WORD_RE.findall(text)) >= MIN_WORDS
+
+
 def chunk_fragment(fragment: dict, max_chars: int, overlap: int) -> list[str]:
-    """Разбивает один фрагмент {source, location, text} на тексты чанков."""
-    source = fragment["source"]
     text = fragment["text"].strip()
     if not text:
         return []
-
-    suffix = Path(source).suffix.lower()
-
-    if suffix == ".docx":
-        # DOCX: по абзацам (внутри уже разбит по заголовкам в loaders.py)
-        return _chunk_by_paragraphs(text, max_chars, overlap)
-    if suffix == ".pptx":
-        # PPTX: слайд = чанк; если слайд длинный — режем
-        return _split_long_text(text, max_chars, overlap)
-    if suffix == ".pdf":
-        # PDF: страница = фрагмент; если страница длинная — режем
-        return _split_long_text(text, max_chars, overlap)
-    # прочие — как текст
-    return _split_long_text(text, max_chars, overlap)
+    return _split_by_sentences(text, max_chars, overlap)
 
 
 def main() -> None:
     data = json.loads(CORPUS_JSON.read_text(encoding="utf-8"))
 
     chunks: list[dict] = []
+    skipped_chunks: list[dict] = []   # ← накапливаем отсеянные
+
     for fragment in data:
         allowed_groups = folder_allowed_groups_for_source(fragment["source"])
         pieces = chunk_fragment(fragment, MAX_CHARS, OVERLAP_CHARS)
         for piece in pieces:
+            if not is_meaningful(piece):
+                skipped_chunks.append({
+                    "source": fragment["source"],
+                    "location": fragment["location"],
+                    "text": piece,
+                })
+                continue
             chunks.append({
                 "id": f"chunk-{len(chunks):05d}",
                 "source": fragment["source"],
@@ -118,8 +129,14 @@ def main() -> None:
         for chunk in chunks:
             f.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
-    print(f"Фрагментов: {len(data)} → чанков: {len(chunks)}")
+    print(f"Фрагментов: {len(data)} → чанков: {len(chunks)} (отсеяно: {len(skipped_chunks)})")
     print(f"Сохранено: {CHUNKS_JSONL.name}")
+
+    # последние 50 отсеянных
+    if skipped_chunks:
+        print(f"\nПоследние {min(50, len(skipped_chunks))} отсеянных чанков:")
+        for item in skipped_chunks[-50:]:
+            print(f"  [{item['source']} | {item['location']}] {item['text']!r}")
 
 
 if __name__ == "__main__":
