@@ -56,19 +56,18 @@ def load_meta() -> dict:
 
 
 def embed_batch(client: OpenAI, model: str, texts: list[str]) -> list[list[float]]:
-    """Один батч с повторами при 429/5xx/сети."""
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = client.embeddings.create(model=model, input=texts)
             return [item.embedding for item in response.data]
         except (RateLimitError, InternalServerError, APITimeoutError, APIConnectionError) as exc:
             if attempt < MAX_RETRIES:
-                print(f"  Батч: {type(exc).__name__}, повтор через {RETRY_DELAY}s...", file=sys.stderr)
+                print(f"    Батч: {type(exc).__name__}, повтор через {RETRY_DELAY}s...", file=sys.stderr)
                 time.sleep(RETRY_DELAY)
                 continue
             raise
         except APIError as exc:
-            print(f"  Ошибка API: {exc}", file=sys.stderr)
+            print(f"    Ошибка API: {exc}", file=sys.stderr)
             raise
     raise RuntimeError("Не удалось получить эмбеддинги")
 
@@ -84,29 +83,46 @@ def main() -> int:
     chunks = load_chunks()
     print(f"Чанков: {len(chunks)}")
 
-    # старые эмбеддинги (если есть)
     old_vectors = np.load(EMB_NPY) if EMB_NPY.exists() else np.zeros((0, 0), dtype=np.float32)
     old_meta = load_meta()
     old_hash_to_idx = {h: i for h, i in old_meta.items()}
     old_dim = old_vectors.shape[1] if old_vectors.size else None
 
-    # определяем, что нужно считать
     hashes = [text_hash(c["text"]) for c in chunks]
     to_compute: list[int] = [i for i, h in enumerate(hashes) if h not in old_hash_to_idx]
+
+    total_batches = (len(to_compute) + BATCH_SIZE - 1) // BATCH_SIZE if to_compute else 0
+
     print(f"Уже есть: {len(chunks) - len(to_compute)}, нужно посчитать: {len(to_compute)}")
+    print(f"Батчей: {total_batches} (размер батча: {BATCH_SIZE})")
 
     client = OpenAI(base_url=base_url, api_key=api_key, timeout=60.0)
 
-    # считаем новые батчами
     new_vectors: list[list[float]] = []
-    for start in range(0, len(to_compute), BATCH_SIZE):
+    start_time = time.time()
+
+    for b, start in enumerate(range(0, len(to_compute), BATCH_SIZE), 1):
         batch_idx = to_compute[start:start + BATCH_SIZE]
         batch_texts = [chunks[i]["text"] for i in batch_idx]
-        print(f"  Батч {start // BATCH_SIZE + 1}: {len(batch_texts)} текстов...")
+
+        # прогресс до запроса
+        print(f"  [батч {b}/{total_batches}] {len(batch_texts)} текстов...", end="", flush=True)
+
         vectors = embed_batch(client, embed_model, batch_texts)
         new_vectors.extend(vectors)
 
-    # собираем матрицу в порядке chunks
+        done = min(start + BATCH_SIZE, len(to_compute))
+        elapsed = time.time() - start_time
+        rate = done / elapsed if elapsed > 0 else 0
+
+        # прогресс после запроса (одной строкой)
+        print(f" готово ({done}/{len(to_compute)}, {rate:.1f} чанков/с)")
+
+    if to_compute:
+        elapsed = time.time() - start_time
+        print(f"\nПосчитано {len(to_compute)} чанков за {elapsed:.1f} с "
+              f"({len(to_compute)/elapsed:.1f} чанков/с)")
+
     dim = old_dim or (len(new_vectors[0]) if new_vectors else 0)
     if dim == 0:
         print("Нет эмбеддингов и нечего считать — выходим", file=sys.stderr)
@@ -120,7 +136,6 @@ def main() -> int:
     for j, idx in enumerate(to_compute):
         matrix[idx] = new_vectors[j]
 
-    # сохраняем
     np.save(EMB_NPY, matrix)
 
     with EMB_JSONL.open("w", encoding="utf-8") as f:
@@ -134,8 +149,10 @@ def main() -> int:
                 "text": c["text"],
             }, ensure_ascii=False) + "\n")
 
-    # meta: хэш → индекс (для инкрементальности)
-    EMB_META.write_text(json.dumps({h: i for i, h in enumerate(hashes)}, ensure_ascii=False, indent=2), encoding="utf-8")
+    EMB_META.write_text(
+        json.dumps({h: i for i, h in enumerate(hashes)}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
     print(f"Сохранено: {EMB_NPY.name} ({matrix.shape}), {EMB_JSONL.name}, {EMB_META.name}")
     return 0

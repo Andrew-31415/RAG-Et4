@@ -4,8 +4,8 @@
 Выход: chunks.jsonl — по одному чанку на строку:
        {id, source, location, text, allowed_groups}
 
-Чанкинг — по предложениям; бессмысленные короткие обрывки (только цифры/пунктуация)
-отфильтровываются.
+URL и bibliography-вставки (Accessed ... at http) вычищаются из текста,
+а не выбрасывают чанк целиком.
 """
 
 import json
@@ -18,12 +18,23 @@ BASE = Path(__file__).resolve().parent
 CORPUS_JSON = BASE / "corpus.json"
 CHUNKS_JSONL = BASE / "chunks.jsonl"
 
-MAX_CHARS = 800          # максимальный размер чанка (символов)
-OVERLAP_CHARS = 100      # перекрытие между соседними чанками (символов)
-MIN_WORDS = 2            # минимум «осмысленных» слов в чанке
+MAX_CHARS = 800
+OVERLAP_CHARS = 100
+MIN_WORDS = 2
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
 _WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё]{3,}")
+_URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+_BIBLIO_RE = re.compile(r"\(?\s*Accessed\s+\w+\s+\d+,\s+\d{4},\s+at\s+https?://\S+\s*\)?", re.IGNORECASE)
+_IN_RUSSIAN_RE = re.compile(r"\[In Russian\.?\]\s*", re.IGNORECASE)
+
+
+def clean_text(text: str) -> str:
+    """Убирает URL, bibliography-вставки и [In Russian.]."""
+    text = _BIBLIO_RE.sub("", text)
+    text = _URL_RE.sub("", text)
+    text = _IN_RUSSIAN_RE.sub("", text)
+    return " ".join(text.split()).strip()
 
 
 def _sentences(text: str) -> list[str]:
@@ -89,12 +100,11 @@ def _split_by_sentences(text: str, max_chars: int, overlap: int) -> list[str]:
 
 
 def is_meaningful(text: str) -> bool:
-    """Чанк осмысленный: минимум MIN_WORDS слов из букв длиной >= 3."""
     return len(_WORD_RE.findall(text)) >= MIN_WORDS
 
 
 def chunk_fragment(fragment: dict, max_chars: int, overlap: int) -> list[str]:
-    text = fragment["text"].strip()
+    text = clean_text(fragment["text"])   # ← чистим URL/bibliography
     if not text:
         return []
     return _split_by_sentences(text, max_chars, overlap)
@@ -104,18 +114,14 @@ def main() -> None:
     data = json.loads(CORPUS_JSON.read_text(encoding="utf-8"))
 
     chunks: list[dict] = []
-    skipped_chunks: list[dict] = []   # ← накапливаем отсеянные
+    skipped = 0
 
     for fragment in data:
         allowed_groups = folder_allowed_groups_for_source(fragment["source"])
         pieces = chunk_fragment(fragment, MAX_CHARS, OVERLAP_CHARS)
         for piece in pieces:
             if not is_meaningful(piece):
-                skipped_chunks.append({
-                    "source": fragment["source"],
-                    "location": fragment["location"],
-                    "text": piece,
-                })
+                skipped += 1
                 continue
             chunks.append({
                 "id": f"chunk-{len(chunks):05d}",
@@ -129,14 +135,8 @@ def main() -> None:
         for chunk in chunks:
             f.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
-    print(f"Фрагментов: {len(data)} → чанков: {len(chunks)} (отсеяно: {len(skipped_chunks)})")
+    print(f"Фрагментов: {len(data)} → чанков: {len(chunks)} (отсеяно: {skipped})")
     print(f"Сохранено: {CHUNKS_JSONL.name}")
-
-    # последние 50 отсеянных
-    if skipped_chunks:
-        print(f"\nПоследние {min(50, len(skipped_chunks))} отсеянных чанков:")
-        for item in skipped_chunks[-50:]:
-            print(f"  [{item['source']} | {item['location']}] {item['text']!r}")
 
 
 if __name__ == "__main__":

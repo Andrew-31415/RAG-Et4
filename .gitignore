@@ -6,3 +6,4 @@ data/
 corpus.json
 corpus
 checking.py
+.vscode/
